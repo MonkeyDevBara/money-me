@@ -37,6 +37,7 @@
       ic = c ? c.icon : '❔'; title = c ? c.name : 'Tanpa kategori'; sub = w ? w.name : '';
       amt = signed(t.amount, t.type); cls = t.type === 'income' ? 'in' : 'out';
     }
+    if (t.goalId) sub = 'dari Tabungan';
     if (showDate) sub = MM.dayLabel(t.date) + ' · ' + sub;
     if (t.note) sub += ' · ' + t.note;
     return '<button class="tx" data-act="tx-edit" data-id="' + esc(t.id) + '"><span class="tx-ic">' + esc(ic) + '</span><span class="tx-b"><b>' + esc(title) +
@@ -124,7 +125,7 @@
       if (g && g.date === t.date) g.items.push(t); else groups.push({ date: t.date, items: [t] });
     });
     return groups.map((g) => {
-      const net = g.items.reduce((s, t) => s + (t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : 0), 0);
+      const net = g.items.reduce((s, t) => s + (t.goalId ? 0 : t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : 0), 0);
       return '<div class="day"><span>' + MM.dayLabel(g.date) + '</span><b class="' + (net > 0 ? 'in' : net < 0 ? 'out' : '') + '">' + (net > 0 ? '+' : '') + rp(net) + '</b></div>' +
         '<div class="card">' + g.items.map((t) => txRow(t)).join('') + '</div>';
     }).join('');
@@ -158,7 +159,7 @@
   const pctTxt = (p) => (p > 0 && p < 1 ? '<1' : Math.round(p)) + ' %';
   function catTotals(m, type) {
     const o = {};
-    for (const t of MM.monthTx(m)) if (t.type === type) o[t.categoryId] = (o[t.categoryId] || 0) + t.amount;
+    for (const t of MM.monthTx(m)) if (t.type === type && !t.goalId) o[t.categoryId] = (o[t.categoryId] || 0) + t.amount;
     return Object.entries(o).map(([id, v]) => ({ id, c: MM.cat(id), v })).sort((a, b) => b.v - a.v);
   }
   const catName = (c) => (c ? c.icon + ' ' + c.name : '❔ Tanpa kategori');
@@ -196,19 +197,24 @@
       r('Selisih', (sm.net > 0 ? '+' : '') + rp(sm.net), sm.net >= 0 ? 'in' : 'out', 'tot') + '</div>' +
       sec('Pengeluaran per Kategori') + catBars(m, 'expense') + sec('Pemasukan per Kategori') + catBars(m, 'income');
   }
+  function rewardSection(m) {
+    const list = MM.sortTx(MM.monthTx(m).filter((t) => t.goalId));
+    if (!list.length) return '';
+    return sec('Reward yang dinikmati · ' + rp(MM.summary(m).reward)) + '<div class="card">' + list.map((t) => txRow(t, true)).join('') + '</div>';
+  }
   function vReport() {
     const m = V.rMonth, tab = V.rTab || 'chart';
     return monthNav('r') + '<p class="range">' + rangeLabel(m) + '</p>' +
       '<div class="seg"><button class="' + (tab === 'chart' ? 'on' : '') + '" data-act="r-tab" data-k="chart">Grafik</button><button class="' +
       (tab === 'cat' ? 'on' : '') + '" data-act="r-tab" data-k="cat">Kategori</button></div>' +
-      (tab === 'chart' ? reportChart(m) : reportCats(m));
+      (tab === 'chart' ? reportChart(m) : reportCats(m)) + rewardSection(m);
   }
 
   function vCatDetail() {
     const id = V.detailCat, c = MM.cat(id), m = V.rMonth;
     if (!id) { setTimeout(() => location.replace('#/report'), 0); return ''; }
     const type = c ? c.type : 'expense';
-    const txs = MM.sortTx(MM.monthTx(m).filter((t) => t.categoryId === id || (!c && t.type === type && !MM.cat(t.categoryId))));
+    const txs = MM.sortTx(MM.monthTx(m).filter((t) => !t.goalId && t.categoryId === id || !t.goalId && (!c && t.type === type && !MM.cat(t.categoryId))));
     const total = txs.reduce((s, t) => s + t.amount, 0), all = MM.summary(m)[type];
     let h = monthNav('r') + '<div class="card dhead"><div class="di">' + esc(c ? c.icon : '❔') + '</div><h2>' + esc(c ? c.name : 'Tanpa kategori') + '</h2>' +
       '<b class="' + (type === 'income' ? 'in' : 'out') + '">' + (type === 'income' ? '+' : '') + rp(total) + '</b><small>' + txs.length + ' transaksi · ' +
@@ -338,12 +344,25 @@
     return '<select class="inp" data-in="' + key + '">' + ws.map((w) => '<option value="' + esc(w.id) + '"' + (w.id === sel ? ' selected' : '') + '>' +
       esc(w.icon + ' ' + w.name) + ' (' + rp(b[w.id]) + ')</option>').join('') + '</select>';
   };
+  const openGoals = () => S.goals.filter((g) => g.status === 'active' || g.status === 'reached');
+  function claimSheet(t) {
+    V.tx = Object.assign({}, t);
+    const g = MM.goal(t.goalId);
+    MM.openSheet(MM.sheetHead('Self Reward 🎁') + '<div class="card">' + txRow(t, true).replace('data-act="tx-edit"', 'disabled') + '</div>' +
+      '<p class="hint">Dibayar dari tabungan <b>' + esc(g ? g.name : '?') + '</b>. Nominalnya tidak bisa diubah. Kalau dihapus, uangnya kembali ke tabungan.</p>' +
+      '<button class="btn ghost full danger-t" data-act="tx-del">Hapus transaksi</button>');
+  }
   function txSheet() {
     const D = V.tx;
-    let h = MM.sheetHead(D.id ? 'Ubah Transaksi' : 'Catat Transaksi') + '<div class="seg seg3">' +
-      [['expense', 'Pengeluaran'], ['income', 'Pemasukan'], ['transfer', 'Transfer']].map(([k, l]) => '<button class="' + (D.type === k ? 'on ' + k : '') + '" data-act="tx-type" data-k="' + k + '">' + l + '</button>').join('') +
+    const types = [['expense', 'Pengeluaran'], ['income', 'Pemasukan'], ['transfer', 'Transfer']].concat(D.id ? [] : [['save', 'Nabung']]);
+    let h = MM.sheetHead(D.id ? 'Ubah Transaksi' : 'Catat Transaksi') + '<div class="seg ' + (D.id ? 'seg3' : 'seg4') + '">' +
+      types.map(([k, l]) => '<button class="' + (D.type === k ? 'on ' + k : '') + '" data-act="tx-type" data-k="' + k + '">' + l + '</button>').join('') +
       '</div><div class="amt big ' + D.type + '"><span>Rp</span><input id="f-amt" inputmode="numeric" autocomplete="off" placeholder="0" data-in="amt" data-k="tx" value="' + (D.amount ? MM.num(D.amount) : '') + '" aria-label="Nominal"></div>';
-    if (D.type !== 'transfer') {
+    if (D.type === 'save') {
+      h += '<label class="lbl">Tabungan</label><select class="inp" data-in="tx-goal">' + openGoals().map((g) => '<option value="' + esc(g.id) + '"' + (g.id === D.goalId ? ' selected' : '') + '>' +
+        esc(g.icon + ' ' + g.name) + ' (' + Math.floor(MM.progressOf(g).pct * 100) + '%)</option>').join('') + '</select>' +
+        '<label class="lbl">Dari dompet</label>' + walletSelect('tx-wallet', D.walletId);
+    } else if (D.type !== 'transfer') {
       const cats = S.categories.filter((c) => c.type === D.type && (!c.archived || c.id === D.categoryId));
       h += '<label class="lbl">Kategori</label><div class="cats">' + cats.map((c) => '<button class="cat' + (c.id === D.categoryId ? ' on' : '') + '" data-act="tx-cat" data-id="' + esc(c.id) + '"><span>' +
         esc(c.icon) + '</span><small>' + esc(c.name) + '</small></button>').join('') + '</div>' +
@@ -358,6 +377,7 @@
     return h;
   }
   function openTx(t) {
+    if (t && t.goalId) return claimSheet(t);
     const ws = MM.activeWallets();
     if (!ws.length) return MM.toast('Tambahkan dompet terlebih dahulu');
     if (t) V.tx = Object.assign({}, t);
@@ -542,6 +562,12 @@
       if (ws.length < 2) return MM.toast('Butuh minimal 2 dompet untuk transfer');
       if (!D.toWalletId || D.toWalletId === D.walletId) D.toWalletId = (ws.find((w) => w.id !== D.walletId) || ws[0]).id;
     }
+    if (k === 'save') {
+      const goals = openGoals();
+      if (!goals.length) return MM.toast('Buat tabungan dulu ya');
+      if (!goals.some((g) => g.id === D.goalId)) D.goalId = goals[0].id;
+      D.saveId = D.saveId || MM.uid(); // id tetap: ketuk dua kali tetap tercatat sekali
+    }
     D.type = k; D.categoryId = null;
     MM.setSheet(txSheet());
   };
@@ -552,6 +578,14 @@
   H['tx-save'] = async () => {
     const D = V.tx;
     if (!D.amount) return MM.toast('Isi nominalnya dulu ya');
+    if (D.type === 'save') {
+      const before = MM.snapshot(D.goalId);
+      if (S.goalEntries.some((e) => e.id === D.saveId)) return;
+      const err = await MM.deposit({ id: D.saveId, goalId: D.goalId, amount: D.amount, walletId: D.walletId, date: D.date, note: D.note });
+      if (err) return MM.toast(err);
+      V.lastWallet = D.walletId;
+      return MM.afterMoney(D.goalId, before, 'Mantap, tabunganmu nambah! 🔥');
+    }
     if (D.type !== 'transfer' && !D.categoryId) return MM.toast('Pilih kategorinya dulu');
     if (D.type === 'transfer' && D.walletId === D.toWalletId) return MM.toast('Dompet asal dan tujuan harus berbeda');
     const now = Date.now();
@@ -572,7 +606,7 @@
   };
   H['tx-del'] = async () => {
     if (!(await MM.confirm({ title: 'Hapus transaksi?', msg: 'Transaksi ini akan dihapus permanen.', ok: 'Hapus', danger: true }))) return;
-    await MM.remove('transactions', V.tx.id);
+    await MM.removeTx(V.tx.id);
     done('Transaksi dihapus');
   };
 
@@ -722,6 +756,7 @@
     } catch (e) { MM.toast('Foto tidak bisa dibuka, coba foto lain'); }
   };
   IN['tx-wallet'] = (el) => (V.tx.walletId = el.value);
+  IN['tx-goal'] = (el) => (V.tx.goalId = el.value);
   IN['tx-to'] = (el) => (V.tx.toWalletId = el.value);
   IN['tx-date'] = (el) => (V.tx.date = el.value);
   IN['tx-note'] = (el) => (V.tx.note = el.value);

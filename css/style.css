@@ -366,3 +366,5 @@ button.notice.full { width: 100%; text-align: left; }
 .confetti i:nth-child(3n+1) { background: var(--exp); }
 @keyframes fall { 0% { opacity: 1; transform: translateY(0) rotate(0); } 100% { opacity: 0; transform: translateY(220px) rotate(420deg); } }
 @media (prefers-reduced-motion: reduce) { .confetti { display: none; } }
+.seg4 { grid-template-columns: repeat(4, 1fr); }
+.seg4 button { font-size: 13px; }

@@ -34,3 +34,35 @@ test('tarik meminta konfirmasi dengan progres baru', async () => {
   await MM.H['goal-money-save']();
   assert.match(asked, /Progres turun ke 40%/); assert.equal(MM.S.goalEntries.length, 1);
 });
+
+const seedClaim = (MM, amount) => {
+  seedGoals(MM, [['A', 0]], 'reward'); MM.S.goals[0].status = 'claimed'; MM.S.goals[0].claimedAt = 1;
+  MM.S.goalEntries = [{ id: 'ec', goalId: 'g0', type: 'deposit', amount, walletId: 'w1', date: '2026-12-09', note: '', createdAt: 1 }];
+  MM.S.transactions = [{ id: 'tc', type: 'expense', amount, walletId: 'w1', categoryId: 'cat-self-reward', goalId: 'g0', date: '2026-12-10', note: 'A', createdAt: 2 }];
+};
+test('tipe Nabung menyimpan setoran sekali, bukan transaksi', async () => {
+  const MM = app([['A', 0]]);
+  MM.V.tx = { type: 'save', amount: 5000, goalId: 'g0', saveId: 's1', walletId: 'w1', date: '2026-12-16', note: '' };
+  await Promise.all([MM.H['tx-save'](), MM.H['tx-save']()]);
+  assert.equal(MM.S.goalEntries.length, 1); assert.equal(MM.S.transactions.length, 0);
+});
+test('segmen Nabung hanya untuk transaksi baru dan butuh tabungan', () => {
+  const MM = app(); let sheet = '', toast = '';
+  MM.openSheet = (h) => (sheet = h); MM.setSheet = (h) => (sheet = h); MM.toast = (t) => (toast = t);
+  MM.H['tx-new'](); assert.match(sheet, /Nabung/);
+  MM.H['tx-type']({ dataset: { k: 'save' } }); assert.match(toast, /Buat tabungan dulu/);
+  seedGoals(MM, [['A', 0]]); MM.H['tx-type']({ dataset: { k: 'save' } }); assert.match(sheet, /data-in="tx-goal"/);
+});
+test('klaim tampil terpisah di Laporan', () => {
+  const MM = app(); seedClaim(MM, 800000);
+  MM.V.rMonth = '2026-12'; MM.V.rTab = 'chart';
+  const h = MM.ROUTES.report.view();
+  assert.match(h, /Reward yang dinikmati/); assert.match(h, /Belum ada pengeluaran/);
+});
+test('transaksi klaim hanya bisa dilihat atau dihapus', async () => {
+  const MM = app(); seedClaim(MM, 800000); let sheet = ''; MM.openSheet = (h) => (sheet = h);
+  MM.H['tx-edit']({ dataset: { id: 'tc' } });
+  assert.match(sheet, /tx-del/); assert.ok(!sheet.includes('data-in="amt"') && !sheet.includes('tx-save'));
+  await MM.H['tx-del']();
+  assert.equal(MM.S.transactions.length, 0); assert.equal(MM.savedOf('g0'), 800000);
+});
