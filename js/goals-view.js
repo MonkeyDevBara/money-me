@@ -12,13 +12,18 @@
   const sortByPct = (list) => list.map((g) => ({ g, p: MM.progressOf(g).pct })).sort((a, b) => b.p - a.p).map((x) => x.g);
   const firstWallet = (id) => { const ws = MM.activeWallets(); return ws.some((w) => w.id === id) ? id : (ws[0] || {}).id; };
 
+  const STATE = { locked: '🔒 Terkunci', near: '🎯 Hampir', open: '🎁 Terbuka', claimed: '✅ Dinikmati' };
+  const SARAN = { minStreak: 4, coolingDays: 7 };
+
   /* ---------- kartu & halaman ---------- */
   function goalCard(g) {
     const p = MM.progressOf(g), streak = MM.streakOf(g.id).current;
-    const info = g.status === 'claimed' ? 'Dinikmati ' + new Date(g.claimedAt).toLocaleDateString('id-ID')
+    const claimed = !!g.claimedAt;
+    let info = claimed ? 'Dinikmati ' + new Date(g.claimedAt).toLocaleDateString('id-ID') + ' · ' + rp(g.target)
       : p.remaining ? 'Sisa ' + rp(p.remaining) : 'Tercapai 🎉';
+    if (g.kind === 'reward' && isOpen(g)) info = STATE[MM.rewardState(g)] + ' · ' + info;
     return '<button class="bud" data-act="goal-open" data-id="' + esc(g.id) + '"><div class="bud-t"><span>' + esc(g.icon) + ' <b class="g-name">' + esc(g.name) + '</b></span>' +
-      '<b class="ok">' + (g.status === 'claimed' ? '✅' : pctNum(p.pct) + '%') + '</b></div>' + (g.status === 'claimed' ? '' : bar(p.pct)) +
+      '<b class="ok">' + (claimed ? '✅' : pctNum(p.pct) + '%') + '</b></div>' + (claimed ? '' : bar(p.pct)) +
       '<small>' + info + (streak && isOpen(g) ? ' · 🔥 ' + streak : '') + '</small></button>';
   }
   const cards = (list) => '<div class="card">' + list.map(goalCard).join('') + '</div>';
@@ -31,10 +36,12 @@
 
   function vGoals() {
     const tab = V.goalTab || 'reward', mine = S.goals.filter((g) => g.kind === tab);
-    const open = sortByPct(mine.filter(isOpen)), arch = mine.filter((g) => g.status === 'archived');
+    const open = sortByPct(mine.filter(isOpen)), arch = mine.filter((g) => g.status === 'archived' && !g.claimedAt);
+    const got = mine.filter((g) => g.claimedAt).sort((a, b) => b.claimedAt - a.claimedAt);
     let h = '<div class="seg">' + [['reward', 'Reward'], ['saving', 'Tabungan']].map(([k, l]) => '<button class="' + (tab === k ? 'on' : '') + '" data-act="goal-tab" data-k="' + k + '">' + l + '</button>').join('') + '</div>';
     h += open.length ? cards(open) : empty(tab === 'reward' ? '🎁' : '🐷', tab === 'reward' ? 'Belum ada reward. Pengen beli apa? Yuk tabung dulu!' : 'Belum ada tabungan. Mulai dari yang kecil aja!');
     h += '<button class="btn primary full" data-act="goal-new" data-k="' + tab + '">＋ ' + (tab === 'reward' ? 'Self Reward Baru' : 'Tabungan Baru') + '</button>';
+    if (got.length) h += sec('Reward yang Sudah Diraih 🏆') + cards(got);
     if (arch.length) h += sec('Diarsipkan') + '<div class="faded">' + cards(arch) + '</div>';
     return h;
   }
@@ -50,15 +57,29 @@
     if (eta) lines.push('Perkiraan tercapai: <b>' + MM.dayLabel(eta) + '</b>');
     return lines.map((l) => '<p class="hint center">' + l + '</p>').join('');
   }
+  function rewardBlock(g) {
+    const open = isOpen(g), conds = open ? MM.conditionsOf(g) : [], ready = open && MM.rewardState(g) === 'open';
+    let h = '';
+    if (g.note) h += '<p class="hint center">“' + esc(g.note) + '”</p>';
+    if (g.link && MM.isLink(g.link)) h += '<p class="center"><a class="link" href="' + esc(g.link) + '" target="_blank" rel="noopener noreferrer">Lihat barangnya ↗</a></p>';
+    if (open) {
+      h += sec('Syarat · ' + STATE[MM.rewardState(g)]) + '<div class="card">' + conds.map((c) => '<div class="row"><span class="row-ic">' + (c.ok ? '✅' : '⏳') + '</span><span class="row-t">' + esc(c.label) +
+        '<small>' + esc(c.detail) + '</small></span></div>').join('') + '</div>' +
+        '<button class="btn primary full big" data-act="reward-claim" data-id="' + esc(g.id) + '"' + (ready ? '' : ' disabled') + '>Beli Sekarang 🎉</button>';
+    }
+    if (g.claimTxId) h += '<button class="btn ghost full" data-act="tx-edit" data-id="' + esc(g.claimTxId) + '">Lihat transaksi pembelian</button>';
+    return h;
+  }
   function vGoalDetail() {
     const g = MM.goal(V.goalId);
     if (!g || g.status === 'cancelled') { setTimeout(() => location.replace('#/goals'), 0); return ''; }
-    const p = MM.progressOf(g), st = MM.streakOf(g.id), claimed = g.status === 'claimed';
+    const p = MM.progressOf(g), st = MM.streakOf(g.id), claimed = !!g.claimedAt;
     const entries = S.goalEntries.filter((e) => e.goalId === g.id).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.createdAt - a.createdAt));
     const btn = (act, label, cls, extra) => '<button class="btn ' + cls + ' full" data-act="' + act + '" data-id="' + esc(g.id) + '"' + (extra || '') + '>' + label + '</button>';
     let h = '<div class="card dhead"><div class="di">' + esc(g.icon) + '</div><h2>' + esc(g.name) + '</h2><b class="in">' + (claimed ? rp(g.target) : rp(p.saved)) + '</b>' +
       '<small>' + (claimed ? 'Sudah dinikmati ✅' : 'dari ' + rp(g.target) + ' · ' + pctNum(p.pct) + '%') + '</small>' + (claimed ? '' : bar(p.pct)) +
       (isOpen(g) ? '<small>🔥 Streak ' + st.current + ' ' + MM.PERIOD[g.cadence] + ' · terbaik ' + st.best + '</small>' : '') + '</div>';
+    if (g.kind === 'reward') h += rewardBlock(g);
     if (isOpen(g)) {
       h += planText(g) + '<div class="grid2">' + btn('goal-money', 'Setor', 'primary', ' data-k="deposit"') + btn('goal-money', 'Tarik', 'ghost', ' data-k="withdraw"') + '</div>';
       if (g.kind === 'saving' && g.status === 'reached') h += '<p class="hint center">Target tercapai! Tarik uangnya saat mau dipakai, lalu arsipkan.</p>';
@@ -80,11 +101,13 @@
       '<button class="btn primary full big" data-act="sheet-close">Mantap!</button>');
   };
   /* Dipanggil setelah dana tabungan berubah: render, lalu rayakan atau tampilkan toast. */
-  MM.snapshot = (goalId) => ({ status: (MM.goal(goalId) || {}).status });
+  const stateOf = (g) => (g && g.kind === 'reward' && isOpen(g) ? MM.rewardState(g) : null);
+  MM.snapshot = (goalId) => { const g = MM.goal(goalId); return { status: g && g.status, state: stateOf(g) }; };
   MM.afterMoney = async (goalId, before, msg) => {
     const g = MM.goal(goalId);
     done('');
-    if (g.status === 'reached' && before.status !== 'reached') MM.celebrate(g.name + ' tercapai!', 'Target ' + rp(g.target) + ' sudah penuh. Kerja bagus!');
+    if (stateOf(g) === 'open' && before.state !== 'open') MM.celebrate('Reward terbuka! 🎁', g.name + ' sudah bisa kamu nikmati.' + (g.note ? ' “' + g.note + '”' : ''));
+    else if (g.status === 'reached' && before.status !== 'reached') MM.celebrate(g.name + ' tercapai!', 'Target ' + rp(g.target) + ' sudah penuh. Kerja bagus!');
     else MM.toast(msg);
   };
 
@@ -94,6 +117,18 @@
       : { id: MM.uid(), kind, name: '', icon: kind === 'reward' ? '🎁' : '🐷', target: 0, deadline: '', cadence: 'weekly', walletId: firstWallet(V.lastWallet), rules: {}, note: '', link: '' };
     MM.openSheet(goalForm(!g));
   };
+  function ruleRow(k, title, sub) {
+    const on = !!(V.gd.rules[k] || V.gd.rules[k] === 0);
+    return row('reward-rule', '', k === 'minStreak' ? '🔥' : k === 'budgetSafe' ? '🎯' : '⏳', title, sub, '<span class="sw' + (on ? ' on' : '') + '"><i></i></span>')
+      .replace('data-act="reward-rule"', 'data-act="reward-rule" data-k="' + k + '" aria-pressed="' + on + '"') +
+      (on && k !== 'budgetSafe' ? '<div class="rule-n"><input class="inp" inputmode="numeric" data-in="gd-rule" data-k="' + k + '" value="' + (V.gd.rules[k] || '') + '" aria-label="' + title + '"><span>' +
+        (k === 'minStreak' ? 'periode berturut-turut' : 'hari sejak dibuat') + '</span></div>' : '');
+  }
+  const rewardFields = () => '<label class="lbl">Link barang (opsional)</label><input class="inp" type="url" data-in="gd-link" maxlength="300" placeholder="https://" value="' + esc(V.gd.link || '') + '">' +
+    '<label class="lbl">Kenapa kamu pantas dapat ini? (opsional)</label><input class="inp" data-in="gd-note" maxlength="200" placeholder="mis. Udah rajin olahraga sebulan" value="' + esc(V.gd.note || '') + '">' +
+    '<label class="lbl">Syarat tambahan (boleh dikosongkan)</label><div class="card">' +
+    ruleRow('minStreak', 'Streak nabung', 'Setor tanpa putus') + ruleRow('budgetSafe', 'Budget aman', 'Tak ada budget yang jebol') + ruleRow('coolingDays', 'Masa tunggu', 'Tahan dulu, biar gak impulsif') + '</div>' +
+    '<p class="hint">Syarat utama selalu aktif: tabungannya harus penuh.</p>';
   function goalForm(isNew) {
     const d = V.gd, reward = d.kind === 'reward';
     return MM.sheetHead((isNew ? '' : 'Ubah ') + (reward ? 'Self Reward' : 'Tabungan') + (isNew ? ' Baru' : '')) +
@@ -103,6 +138,7 @@
       '<div class="grid2"><div><label class="lbl">Tenggat (opsional)</label><input class="inp" type="date" data-in="gd-deadline" value="' + esc(d.deadline || '') + '"></div>' +
       '<div><label class="lbl">Ritme nabung</label><select class="inp" data-in="gd-cadence">' + RITME.map(([k, l]) => '<option value="' + k + '"' + (d.cadence === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div></div>' +
       '<label class="lbl">Dompet sumber</label>' + walletSelect('gd-wallet', d.walletId) +
+      (reward ? rewardFields() : '') +
       '<button class="btn primary full big" data-act="goal-save">Simpan</button>';
   }
   const addSheet = () => MM.openSheet(MM.sheetHead('Mau bikin apa?') + '<div class="card">' +
@@ -115,7 +151,25 @@
   H['goal-new'] = (el) => (MM.activeWallets().length ? MM.goalSheet(null, el.dataset.k) : MM.toast('Tambahkan dompet terlebih dahulu'));
   H['goal-open'] = (el) => { V.goalId = el.dataset.id; location.hash = '#/goaldetail'; };
   H['goal-edit'] = (el) => { const g = MM.goal(el.dataset.id); if (g) MM.goalSheet(g, g.kind); };
+  H['reward-rule'] = (el) => {
+    const k = el.dataset.k, r = V.gd.rules;
+    if (r[k] !== undefined) delete r[k]; else r[k] = SARAN[k] || true;
+    MM.setSheet(goalForm(!MM.goal(V.gd.id)));
+  };
+  H['reward-claim'] = async (el) => {
+    const g = MM.goal(el.dataset.id);
+    if (!g || saving) return;
+    saving = true;
+    try {
+      if (!(await MM.confirm({ title: 'Beli sekarang?', msg: rp(g.target) + ' diambil dari tabungan "' + g.name + '" dan dicatat sebagai Self Reward.', ok: 'Beli 🎉' }))) return;
+      const err = await MM.claimReward(g.id);
+      if (err) return MM.toast(err);
+      done('');
+      MM.celebrate('Selamat menikmati ' + g.name + '!', g.note ? '“' + g.note + '” Kamu berhasil.' : 'Kamu nabung dulu, baru menikmati. Keren!');
+    } finally { saving = false; }
+  };
   H['goal-save'] = async () => {
+    if (Object.values(V.gd.rules || {}).some((v) => !v)) return MM.toast('Isi angka syaratnya, atau matikan');
     const isNew = !MM.goal(V.gd.id), r = await MM.saveGoal(V.gd);
     if (r.error) return MM.toast(r.error);
     V.goalId = r.id; V.goalTab = MM.goal(r.id).kind;
@@ -180,6 +234,9 @@
   };
 
   IN['gd-name'] = (el) => (V.gd.name = el.value);
+  IN['gd-link'] = (el) => (V.gd.link = el.value);
+  IN['gd-note'] = (el) => (V.gd.note = el.value);
+  IN['gd-rule'] = (el) => { const n = Math.min(3650, MM.parseAmt(el.value)); el.value = n || ''; V.gd.rules[el.dataset.k] = n; };
   IN['gd-deadline'] = (el) => (V.gd.deadline = el.value);
   IN['gd-cadence'] = (el) => (V.gd.cadence = el.value);
   IN['gd-wallet'] = (el) => (V.gd.walletId = el.value);

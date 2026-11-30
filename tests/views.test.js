@@ -66,3 +66,33 @@ test('transaksi klaim hanya bisa dilihat atau dihapus', async () => {
   await MM.H['tx-del']();
   assert.equal(MM.S.transactions.length, 0); assert.equal(MM.savedOf('g0'), 800000);
 });
+
+const seedReward = (MM, pct) => { seedGoals(MM, [['A', pct]], 'reward'); MM.V.goalId = 'g0'; };
+test('form reward: semua syarat tambahan mati', () => {
+  const MM = app(); let sheet = ''; MM.openSheet = (h) => (sheet = h); MM.goalSheet(null, 'reward');
+  assert.deepEqual(MM.V.gd.rules, {}); assert.ok(sheet.includes('data-act="reward-rule"') && !sheet.includes('class="sw on"'));
+});
+test('menyalakan toggle memberi nilai saran, ketuk lagi mematikan', () => {
+  const MM = app(); MM.goalSheet(null, 'reward');
+  MM.H['reward-rule']({ dataset: { k: 'coolingDays' } }); assert.equal(MM.V.gd.rules.coolingDays, 7);
+  MM.H['reward-rule']({ dataset: { k: 'minStreak' } }); assert.equal(MM.V.gd.rules.minStreak, 4);
+  MM.H['reward-rule']({ dataset: { k: 'minStreak' } }); assert.equal(MM.V.gd.rules.minStreak, undefined);
+});
+test('tombol beli aktif hanya saat terbuka', () => {
+  const MM = app(); seedReward(MM, 0.5);
+  assert.match(MM.ROUTES.goaldetail.view(), /data-act="reward-claim"[^>]*disabled/);
+  seedReward(MM, 1); const h = MM.ROUTES.goaldetail.view();
+  assert.match(h, /Beli Sekarang/); assert.ok(!/data-act="reward-claim"[^>]*disabled/.test(h)); assert.match(h, /🎁 Terbuka/);
+});
+test('klaim merayakan dengan alasan pengguna lalu masuk galeri', async () => {
+  const MM = app(); seedReward(MM, 1); MM.S.goals[0].note = 'Habis lembur <i>'; let sheet = ''; MM.openSheet = (h) => (sheet = h);
+  await MM.H['reward-claim']({ dataset: { id: 'g0' } });
+  assert.equal(MM.S.transactions.length, 1); assert.match(sheet, /Habis lembur &lt;i&gt;/);
+  MM.V.goalTab = 'reward'; assert.match(MM.ROUTES.goals.view(), /Reward yang Sudah Diraih/);
+});
+test('setoran yang membuka reward dirayakan', async () => {
+  const MM = app(); seedReward(MM, 0.5); let sheet = ''; MM.openSheet = (h) => (sheet = h);
+  MM.H['goal-money']({ dataset: { id: 'g0', k: 'deposit' } }); MM.V.ge.amount = 100000;
+  await MM.H['goal-money-save']();
+  assert.match(sheet, /terbuka/);
+});
