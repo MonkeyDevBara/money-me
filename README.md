@@ -70,4 +70,4 @@ money-me/
 └── docs/                 # PRD & rencana
 ```
 
-Saat mengubah file aplikasi, naikkan versi `CACHE` di `sw.js` (misal `moneyme-v2`) agar HP pengguna mendapat versi terbaru.
+Saat mengubah file aplikasi, naikkan nomor versi di `sw.js` (`CACHE` dan semua `?v=`), `index.html`, dan registrasi di `js/app.js` agar HP pengguna mendapat versi terbaru. Tes `tests/assets.test.js` memastikan semuanya cocok.
