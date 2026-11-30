@@ -119,7 +119,9 @@ Aturan: nominal disimpan sebagai integer (tanpa floating point); saldo dompet di
 | Service Worker butuh HTTPS atau `localhost` | Dijalankan via `localhost`; akses dari HP di WiFi yang sama perlu HTTPS/instruksi khusus — dibahas di README |
 
 ## 11. Di Luar MVP (Fase Berikutnya)
-Transaksi berulang, target tabungan, multi-mata uang, enkripsi data, kategori sub-level, lampiran foto struk.
+Transaksi berulang, multi-mata uang, enkripsi data, kategori sub-level, lampiran foto struk.
+
+Target tabungan sudah dikerjakan, beserta Self Reward dan badge: lihat [PRD-tabungan-self-reward.md](PRD-tabungan-self-reward.md).
 
 ## 12. Kriteria Keberhasilan
 - Catat transaksi dalam ≤ 10 detik oleh pengguna baru tanpa panduan.

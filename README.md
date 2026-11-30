@@ -7,6 +7,9 @@ Tampilan dibuat untuk HP (mobile-first). Semua data tersimpan **hanya di perangk
 - Catat **pemasukan**, **pengeluaran**, dan **transfer** antar dompet
 - **Multi dompet** (Tunai, Bank, E-wallet, dll.) dengan saldo masing-masing
 - **Budget bulanan** per kategori dengan indikator hijau, kuning, dan merah
+- **Tabungan**: target, tenggat, saran setoran, progres, dan streak 🔥
+- **Self Reward**: tabung dulu, penuhi syarat yang kamu pilih, baru beli 🎁
+- **Badge pencapaian** biar makin semangat nabung
 - **Laporan**: ringkasan bulanan, grafik per kategori, dan tren 6 bulan
 - **Kunci PIN** 4 angka
 - **Tema terang/gelap** (mengikuti sistem secara otomatis)
@@ -56,12 +59,15 @@ money-me/
 ├── sw.js                 # service worker (cache offline)
 ├── css/style.css         # tema putih + gold, mode gelap
 ├── js/core.js            # util, IndexedDB, state, perhitungan, PIN, backup
+├── js/goals.js           # perhitungan & aksi tabungan, reward, badge
+├── js/goals-view.js      # halaman tabungan & reward
 ├── js/ui.js              # ikon, bottom sheet, dialog, toast, grafik, PIN pad
 ├── js/views.js           # halaman & aksi
 ├── js/app.js             # inisialisasi & event global
 ├── icons/                # ikon aplikasi
 ├── serve.py / start.command
-└── docs/PRD.md
+├── tests/                # tes logika: node --test tests/*.test.js
+└── docs/                 # PRD & rencana
 ```
 
 Saat mengubah file aplikasi, naikkan versi `CACHE` di `sw.js` (misal `moneyme-v2`) agar HP pengguna mendapat versi terbaru.
