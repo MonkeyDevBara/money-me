@@ -41,22 +41,29 @@
   };
 
   /* ---------- IndexedDB ---------- */
-  const STORES = ['wallets', 'categories', 'transactions', 'budgets', 'settings'];
+  const STORES = ['wallets', 'categories', 'transactions', 'budgets', 'settings', 'goals', 'goalEntries'];
   let db;
   function open() {
     return new Promise((res, rej) => {
       if (!window.indexedDB) return rej(new Error('Browser tidak mendukung penyimpanan lokal (IndexedDB).'));
-      const r = indexedDB.open('moneyme', 1);
+      const r = indexedDB.open('moneyme', 2);
+      // Hanya buat store yang belum ada, supaya data versi lama tidak tersentuh.
       r.onupgradeneeded = () => {
         const d = r.result;
-        d.createObjectStore('wallets', { keyPath: 'id' });
-        d.createObjectStore('categories', { keyPath: 'id' });
-        const t = d.createObjectStore('transactions', { keyPath: 'id' });
-        t.createIndex('date', 'date');
-        d.createObjectStore('budgets', { keyPath: 'id' });
-        d.createObjectStore('settings', { keyPath: 'key' });
+        const make = (name, keyPath, indexes = []) => {
+          if (d.objectStoreNames.contains(name)) return;
+          const st = d.createObjectStore(name, { keyPath });
+          indexes.forEach((i) => st.createIndex(i, i));
+        };
+        make('wallets', 'id');
+        make('categories', 'id');
+        make('transactions', 'id', ['date']);
+        make('budgets', 'id');
+        make('settings', 'key');
+        make('goals', 'id');
+        make('goalEntries', 'id', ['goalId', 'date']);
       };
-      r.onsuccess = () => res(r.result);
+      r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); };
       r.onerror = () => rej(r.error || new Error('Gagal membuka penyimpanan.'));
       r.onblocked = () => rej(new Error('Penyimpanan terblokir. Tutup tab MoneyBos lain.'));
     });
@@ -72,7 +79,7 @@
   }
 
   /* ---------- state ---------- */
-  const S = (MM.S = { wallets: [], categories: [], transactions: [], budgets: [], settings: {} });
+  const S = (MM.S = { wallets: [], categories: [], transactions: [], budgets: [], settings: {}, goals: [], goalEntries: [] });
 
   MM.load = async () => {
     db = await open();
@@ -82,11 +89,25 @@
       else S[st] = rows;
     }
   };
-  MM.put = async (store, obj) => {
-    await run(store, 'readwrite', (s) => s.put(obj));
+  const upsert = (store, obj) => {
     const arr = S[store];
     const i = arr.findIndex((x) => x.id === obj.id);
     if (i >= 0) arr[i] = obj; else arr.push(obj);
+  };
+  MM.put = async (store, obj) => {
+    await run(store, 'readwrite', (s) => s.put(obj));
+    upsert(store, obj);
+  };
+  /* Beberapa tulisan dalam satu transaksi: semua berhasil atau tidak sama sekali. */
+  MM.batch = async (ops) => {
+    if (!ops.length) return;
+    await new Promise((res, rej) => {
+      const t = db.transaction([...new Set(ops.map((o) => o.store))], 'readwrite');
+      t.oncomplete = () => res();
+      t.onerror = t.onabort = () => rej(t.error);
+      for (const o of ops) { const st = t.objectStore(o.store); if (o.put) st.put(o.put); else st.delete(o.del); }
+    });
+    for (const o of ops) if (o.put) upsert(o.store, o.put); else S[o.store] = S[o.store].filter((x) => x.id !== o.del);
   };
   MM.remove = async (store, id) => {
     await run(store, 'readwrite', (s) => s.delete(id));
@@ -106,7 +127,7 @@
   }
   MM.resetAll = async () => {
     for (const st of STORES) await run(st, 'readwrite', (s) => s.clear());
-    S.wallets = []; S.categories = []; S.transactions = []; S.budgets = []; S.settings = {};
+    S.wallets = []; S.categories = []; S.transactions = []; S.budgets = []; S.settings = {}; S.goals = []; S.goalEntries = [];
   };
 
   /* ---------- seed ---------- */
@@ -135,7 +156,9 @@
   MM.balances = () => {
     const b = {};
     S.wallets.forEach((w) => (b[w.id] = w.initialBalance || 0));
+    for (const e of S.goalEntries) b[e.walletId] = (b[e.walletId] || 0) + (e.type === 'deposit' ? -e.amount : e.amount);
     for (const t of S.transactions) {
+      if (t.goalId) continue; // klaim reward dibayar dari tabungan
       if (t.type === 'income') b[t.walletId] = (b[t.walletId] || 0) + t.amount;
       else if (t.type === 'expense') b[t.walletId] = (b[t.walletId] || 0) - t.amount;
       else if (t.type === 'transfer') {
@@ -152,20 +175,22 @@
   MM.sortTx = (arr) => arr.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.createdAt - a.createdAt));
   MM.monthTx = (m) => S.transactions.filter((t) => t.date.startsWith(m));
   MM.summary = (m) => {
-    let income = 0, expense = 0;
+    let income = 0, expense = 0, reward = 0;
     for (const t of MM.monthTx(m)) {
-      if (t.type === 'income') income += t.amount;
+      if (t.goalId) reward += t.amount;
+      else if (t.type === 'income') income += t.amount;
       else if (t.type === 'expense') expense += t.amount;
     }
-    return { income, expense, net: income - expense };
+    return { income, expense, reward, net: income - expense };
   };
   MM.spentByCat = (m) => {
     const o = {};
-    for (const t of MM.monthTx(m)) if (t.type === 'expense') o[t.categoryId] = (o[t.categoryId] || 0) + t.amount;
+    for (const t of MM.monthTx(m)) if (t.type === 'expense' && !t.goalId) o[t.categoryId] = (o[t.categoryId] || 0) + t.amount;
     return o;
   };
   MM.budgetOf = (catId) => S.budgets.find((b) => b.categoryId === catId);
-  MM.walletUsed = (id) => S.transactions.some((t) => t.walletId === id || t.toWalletId === id);
+  MM.walletUsed = (id) => S.transactions.some((t) => t.walletId === id || t.toWalletId === id) ||
+    S.goalEntries.some((e) => e.walletId === id) || S.goals.some((g) => g.walletId === id);
   MM.catUsed = (id) => S.transactions.some((t) => t.categoryId === id);
 
   /* ---------- PIN ---------- */
