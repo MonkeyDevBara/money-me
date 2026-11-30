@@ -228,14 +228,18 @@
 
   /* ---------- backup ---------- */
   MM.exportData = () => ({
-    app: 'moneyme', version: 1, exportedAt: new Date().toISOString(),
-    wallets: S.wallets, categories: S.categories, transactions: S.transactions, budgets: S.budgets,
-    settings: { theme: S.settings.theme || 'system', name: S.settings.name || '', job: S.settings.job || '', photo: S.settings.photo || '' }
+    app: 'moneyme', version: 2, exportedAt: new Date().toISOString(),
+    wallets: S.wallets, categories: S.categories, transactions: S.transactions, budgets: S.budgets, goals: S.goals, goalEntries: S.goalEntries,
+    settings: { theme: S.settings.theme || 'system', name: S.settings.name || '', job: S.settings.job || '', photo: S.settings.photo || '', badgesSeen: S.settings.badgesSeen || {} }
   });
   MM.validateBackup = (d) => {
     if (!d || d.app !== 'moneyme') return 'Ini bukan file backup MoneyBos.';
     for (const k of ['wallets', 'categories', 'transactions', 'budgets']) if (!Array.isArray(d[k])) return 'File backup rusak (data ' + k + ' tidak ada).';
     if (!d.wallets.length) return 'File backup tidak berisi dompet.';
+    for (const k of ['goals', 'goalEntries']) {
+      if (d[k] === undefined) d[k] = []; // backup versi lama
+      if (!Array.isArray(d[k])) return 'File backup rusak (data ' + k + ' tidak ada).';
+    }
     const ids = new Set(d.wallets.map((w) => w.id));
     for (const w of d.wallets) if (!w.id || typeof w.name !== 'string') return 'Data dompet rusak.';
     for (const c of d.categories) if (!c.id || typeof c.name !== 'string' || !['income', 'expense'].includes(c.type)) return 'Data kategori rusak.';
@@ -245,6 +249,21 @@
         return 'Ada transaksi yang rusak di file backup.';
       if (!Number.isFinite(t.createdAt)) t.createdAt = Date.now();
     }
+    const isInt = (n) => Number.isSafeInteger(n) && n > 0;
+    const goalIds = new Set();
+    for (const g of d.goals) {
+      const r = (g && g.rules) || {};
+      if (!g || !g.id || typeof g.name !== 'string' || !['saving', 'reward'].includes(g.kind) || !isInt(g.target) || !MM.PERIOD[g.cadence] ||
+        !['active', 'reached', 'claimed', 'cancelled', 'archived'].includes(g.status) || !ids.has(g.walletId) || !Number.isFinite(g.createdAt) ||
+        (g.deadline && !MM.isDate(g.deadline)) || (g.link && !MM.isLink(g.link)) ||
+        ['minStreak', 'coolingDays'].some((k) => r[k] !== undefined && !isInt(r[k]))) return 'Data tabungan rusak.';
+      goalIds.add(g.id);
+    }
+    for (const e of d.goalEntries) {
+      if (!e || !e.id || !goalIds.has(e.goalId) || !['deposit', 'withdraw'].includes(e.type) || !isInt(e.amount) || !ids.has(e.walletId) || !MM.isDate(e.date))
+        return 'Data tabungan rusak.';
+    }
+    if (d.transactions.some((t) => t.goalId && !goalIds.has(t.goalId))) return 'Data tabungan rusak.';
     for (const b of d.budgets) if (!b.id || !b.categoryId || !Number.isFinite(b.amount)) return 'Data budget rusak.';
     return null;
   };
@@ -253,8 +272,12 @@
     await replaceAll('categories', d.categories);
     await replaceAll('transactions', d.transactions);
     await replaceAll('budgets', d.budgets);
+    await replaceAll('goals', d.goals || []);
+    await replaceAll('goalEntries', d.goalEntries || []);
     await MM.set('onboarded', true);
     const st = d.settings || {};
+    const seen = st.badgesSeen;
+    if (seen && typeof seen === 'object' && Object.keys(seen).length) await MM.set('badgesSeen', seen); else await MM.unset('badgesSeen');
     if (st.theme) await MM.set('theme', st.theme);
     if (typeof st.name === 'string' && st.name) await MM.set('name', st.name.slice(0, 30));
     if (typeof st.job === 'string') await MM.set('job', st.job.slice(0, 40));
