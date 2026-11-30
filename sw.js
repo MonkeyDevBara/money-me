@@ -1,8 +1,8 @@
 /* MoneyBos service worker — cache-first agar 100% offline */
-const CACHE = 'moneybos-v10';
+const CACHE = 'moneybos-v11';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/core.js', 'js/ui.js', 'js/views.js', 'js/app.js',
+  'js/core.js', 'js/goals.js', 'js/ui.js', 'js/views.js', 'js/goals-view.js', 'js/app.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'
 ];
 self.addEventListener('install', (e) => {

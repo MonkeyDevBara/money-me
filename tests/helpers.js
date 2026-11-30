@@ -35,4 +35,9 @@ async function setup() {
   return { MM, id };
 }
 const d = (goalId, amount, extra) => Object.assign({ goalId, amount, walletId: 'w1', date: '2026-12-16', note: '' }, extra);
-module.exports = { load, setup, d };
+/* Tabungan g0.. (target 200.000) dengan progres tertentu, disetor dari w1. */
+function seedGoals(MM, list, kind = 'saving') {
+  MM.S.goals = list.map(([name], i) => ({ id: 'g' + i, kind, name, icon: '🐷', target: 200000, deadline: null, cadence: 'weekly', walletId: 'w1', status: list[i][1] >= 1 ? 'reached' : 'active', createdAt: 1, rules: {} }));
+  MM.S.goalEntries = list.filter(([, p]) => p > 0).map(([name, p]) => ({ id: 'e' + name, goalId: 'g' + list.findIndex((x) => x[0] === name), type: 'deposit', amount: Math.round(p * 200000), walletId: 'w1', date: '2026-12-14', note: '', createdAt: 1 }));
+}
+module.exports = { load, setup, d, seedGoals };

@@ -354,3 +354,15 @@ input[type=date].inp { -webkit-appearance: none; appearance: none; display: flex
 .kbd { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 8px; border: 1px solid var(--gold-l); background: var(--soft); color: var(--gold-d); font-weight: 600; font-size: 13.5px; vertical-align: middle; white-space: nowrap; }
 .kbd .ic { width: 16px; height: 16px; }
 .btn .ic { width: 20px; height: 20px; }
+
+/* tabungan & reward */
+.hero-saved { display: block; margin: 2px 0 10px; opacity: .92; font-size: 13px; }
+button.notice.full { width: 100%; text-align: left; }
+.dhead .prog { margin: 10px 16px 6px; align-self: stretch; }
+.grid2 > .btn.full { margin-top: 12px; }
+.confetti { position: relative; height: 0; }
+.confetti i { position: absolute; top: 0; width: 8px; height: 12px; border-radius: 2px; background: var(--gold); opacity: 0; animation: fall 1.8s ease-in forwards; }
+.confetti i:nth-child(3n) { background: var(--inc); }
+.confetti i:nth-child(3n+1) { background: var(--exp); }
+@keyframes fall { 0% { opacity: 1; transform: translateY(0) rotate(0); } 100% { opacity: 0; transform: translateY(220px) rotate(420deg); } }
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } }

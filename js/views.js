@@ -87,7 +87,8 @@
 
   function vHome() {
     const m = thisMonth(), sm = MM.summary(m), bal = MM.balances(), ws = MM.activeWallets();
-    let h = '<section class="hero"><span class="hero-l">Total Saldo</span><div class="hero-amt">' + rp(MM.totalBalance()) + '</div>' +
+    let h = '<section class="hero"><span class="hero-l">Total Saldo</span><div class="hero-amt">' + rp(MM.totalBalance() + MM.totalSaved()) + '</div>' +
+      (MM.totalSaved() > 0 ? '<small class="hero-saved">🐷 di Tabungan: ' + rp(MM.totalSaved()) + '</small>' : '') +
       '<div class="hero-row"><div><small>▲ Pemasukan ' + MM.monthShort(m) + '</small><b>' + rp(sm.income) + '</b></div>' +
       '<div><small>▼ Pengeluaran ' + MM.monthShort(m) + '</small><b>' + rp(sm.expense) + '</b></div></div></section>';
 
@@ -99,6 +100,8 @@
     h += sec('Dompet', 'Kelola', '#/wallets') + '<div class="wallets">' +
       ws.map((w) => '<button class="wcard" data-act="wallet-edit" data-src="home" data-id="' + esc(w.id) + '"><span>' + esc(w.icon) + '</span><small>' + esc(w.name) + '</small><b>' + rp(bal[w.id]) + '</b></button>').join('') +
       '<button class="wcard add" data-act="wallet-new"><span>＋</span><small>Tambah</small><b>Dompet</b></button></div>';
+
+    h += MM.goalsHome();
 
     const sp = MM.spentByCat(m);
     const buds = MM.activeCats('expense').filter((c) => MM.budgetOf(c.id))
@@ -226,6 +229,7 @@
       '<div class="group"><h3>Kelola</h3><div class="card">' +
       link('#/wallets', '👛', 'Dompet', MM.activeWallets().length + ' dompet aktif') +
       link('#/categories', '🏷️', 'Kategori', 'Atur kategori pemasukan & pengeluaran') +
+      link('#/goals', '🐷', 'Tabungan &amp; Reward', 'Nabung buat hal yang kamu pengen') +
       link('#/budgets', '🎯', 'Budget Bulanan', 'Batas pengeluaran per kategori') + '</div></div>' +
       '<div class="group"><h3>Pengaturan</h3><div class="card">' +
       row('install-open', '', '📲', 'Pasang di Layar Utama', MM.isInstalled() ? 'Sudah terpasang' : 'Biar bisa dibuka kayak aplikasi') +
@@ -314,7 +318,8 @@
       : '<div class="bar">' + (R.back ? '<button class="icon-btn" data-act="back" aria-label="Kembali">' + icon('back') + '</button>' : '') + '<h1>' + esc(R.title) + '</h1>' + refreshBtn + '</div>';
     view.innerHTML = R.view();
     nav.innerHTML = NAV.map(([k, ic, l]) => '<a href="#/' + k + '" class="' + (R.tab === k ? 'on' : '') + '"' + (R.tab === k ? ' aria-current="page"' : '') + '>' + icon(ic) + '<span>' + l + '</span></a>').join('');
-    fab.innerHTML = ['home', 'history', 'report'].includes(r) ? '<button class="fab" data-act="tx-new" aria-label="Catat transaksi">' + icon('plus') + '</button>' : '';
+    const fabAct = ['home', 'history', 'report'].includes(r) ? ['tx-new', 'Catat transaksi'] : r === 'goals' ? ['goal-add', 'Buat tabungan atau reward'] : null;
+    fab.innerHTML = fabAct ? '<button class="fab" data-act="' + fabAct[0] + '" aria-label="' + fabAct[1] + '">' + icon('plus') + '</button>' : '';
     if (r !== V.lastRoute) { window.scrollTo(0, 0); V.lastRoute = r; }
   };
 
@@ -676,7 +681,7 @@
     location.reload();
   };
   H.reset = async () => {
-    if (!(await MM.confirm({ title: 'Hapus semua data?', msg: 'Semua transaksi, dompet, kategori, budget, dan PIN akan dihapus permanen dari perangkat ini. Tindakan ini tidak bisa dibatalkan.', ok: 'Hapus semua', danger: true }))) return;
+    if (!(await MM.confirm({ title: 'Hapus semua data?', msg: 'Semua transaksi, dompet, kategori, budget, tabungan, dan PIN akan dihapus permanen dari perangkat ini. Tindakan ini tidak bisa dibatalkan.', ok: 'Hapus semua', danger: true }))) return;
     await MM.resetAll();
     location.hash = '';
     location.reload();
@@ -702,7 +707,7 @@
     const n = MM.parseAmt(el.value);
     el.value = n ? MM.num(n) : '';
     const k = el.dataset.k;
-    if (k === 'tx') V.tx.amount = n; else if (k === 'wd') V.wd.initialBalance = n; else if (k === 'bd') V.bd.amount = n;
+    if (k === 'tx') V.tx.amount = n; else if (k === 'wd') V.wd.initialBalance = n; else if (k === 'bd') V.bd.amount = n; else if (k === 'gd') V.gd.target = n; else if (k === 'ge') V.ge.amount = n;
   };
   IN['onb-name'] = (el) => (V.onbName = el.value);
   IN['onb-job'] = (el) => (V.onbJob = el.value);
@@ -739,4 +744,8 @@
     MM.render();
     MM.toast('Data berhasil dipulihkan');
   };
+
+  /* dipakai goals-view.js */
+  MM.ROUTES = ROUTES;
+  MM.ui = { sec, empty, row, link, done, walletSelect, emojiGrid };
 })();
