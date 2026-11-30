@@ -28,4 +28,11 @@ function load({ views = false, today = '2026-12-16' } = {}) {
   S.settings = { onboarded: true };
   return MM;
 }
-module.exports = { load };
+/* Satu reward 800.000 dari w1. */
+async function setup() {
+  const MM = load();
+  const { id } = await MM.saveGoal({ kind: 'reward', name: 'Sepatu', icon: '👟', target: 800000, cadence: 'weekly', walletId: 'w1' });
+  return { MM, id };
+}
+const d = (goalId, amount, extra) => Object.assign({ goalId, amount, walletId: 'w1', date: '2026-12-16', note: '' }, extra);
+module.exports = { load, setup, d };

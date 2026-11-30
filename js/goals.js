@@ -76,4 +76,128 @@
     if (MM.conditionsOf(g, today).every((c) => c.ok)) return 'open';
     return MM.progressOf(g).pct >= 0.8 ? 'near' : 'locked';
   };
+
+  /* ---------- aksi: semua mengembalikan null (sukses) atau pesan error ---------- */
+  // Dijalankan berurutan supaya validasi berikutnya melihat hasil sebelumnya (cegah ketuk ganda).
+  let chain = Promise.resolve();
+  const serial = (fn) => (...args) => { const p = chain.then(() => fn(...args)); chain = p.catch(() => {}); return p; };
+  const REWARD_CAT = 'cat-self-reward';
+  const isAmount = (n) => Number.isSafeInteger(n) && n > 0;
+  MM.isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && fromDay(toDay(d)) === d;
+  MM.isLink = (u) => !u || /^https?:\/\/\S+$/i.test(u);
+  const isOpenGoal = (g) => !!g && (g.status === 'active' || g.status === 'reached');
+  const liveWallet = (id) => { const w = MM.wallet(id); return w && !w.archived ? w : null; };
+  /* Goal dengan status aktif/tercapai sesuai saldo setelah perubahan. */
+  const withStatus = (g, saved) => {
+    const next = Object.assign({}, g, { status: saved >= g.target ? 'reached' : 'active', updatedAt: Date.now() });
+    delete next.claimedAt; delete next.claimTxId;
+    return next;
+  };
+  const newEntry = (goalId, type, amount, walletId, extra) => Object.assign({ id: MM.uid(), goalId, type, amount, walletId, date: MM.today(), note: '', createdAt: Date.now() }, extra);
+  const hasHistory = (id) => S.goalEntries.some((e) => e.goalId === id) || S.transactions.some((t) => t.goalId === id);
+
+  MM.ensureRewardCategory = async () => {
+    if (!MM.cat(REWARD_CAT)) await MM.put('categories', { id: REWARD_CAT, type: 'expense', name: 'Self Reward', icon: '🎁', archived: false });
+    return REWARD_CAT;
+  };
+
+  MM.saveGoal = serial(async (draft) => {
+    const old = draft.id ? MM.goal(draft.id) : null;
+    const fail = (error) => ({ error, id: null });
+    if (old && !isOpenGoal(old)) return fail('Tabungan ini sudah selesai, tidak bisa diubah');
+    const name = String(draft.name || '').trim(), link = String(draft.link || '').trim();
+    if (!name) return fail('Nama wajib diisi');
+    if (!isAmount(draft.target)) return fail('Isi target nominalnya dulu ya');
+    if (draft.deadline && !MM.isDate(draft.deadline)) return fail('Tanggal tenggat tidak valid');
+    if (!liveWallet(draft.walletId)) return fail('Pilih dompet sumbernya dulu');
+    if (!MM.isLink(link)) return fail('Link harus diawali http:// atau https://');
+    const kind = old ? old.kind : draft.kind === 'reward' ? 'reward' : 'saving';
+    const id = draft.id || MM.uid(), now = Date.now();
+    const g = {
+      id, kind, name: name.slice(0, 40), icon: draft.icon || (kind === 'reward' ? '🎁' : '🐷'), target: draft.target, deadline: draft.deadline || null,
+      cadence: MM.PERIOD[draft.cadence] ? draft.cadence : 'weekly', walletId: draft.walletId, status: 'active', createdAt: old ? old.createdAt : now, updatedAt: now
+    };
+    if (kind === 'reward') {
+      const r = draft.rules || {}, rules = {};
+      if (isAmount(r.minStreak)) rules.minStreak = r.minStreak;
+      if (r.budgetSafe) rules.budgetSafe = true;
+      if (isAmount(r.coolingDays)) rules.coolingDays = r.coolingDays;
+      Object.assign(g, { rules, note: String(draft.note || '').trim().slice(0, 200), link });
+    }
+    g.status = MM.savedOf(id) >= g.target ? 'reached' : 'active';
+    await MM.put('goals', g);
+    return { error: null, id };
+  });
+
+  const money = (type) => serial(async ({ id, goalId, amount, walletId, date, note }) => {
+    if (id && S.goalEntries.some((e) => e.id === id)) return null; // sudah tersimpan
+    const g = MM.goal(goalId);
+    if (!isOpenGoal(g)) return 'Tabungan ini sudah tidak aktif';
+    if (!isAmount(amount)) return 'Isi nominalnya dulu ya';
+    if (!MM.isDate(date) || date > MM.today()) return 'Tanggal tidak valid';
+    if (!liveWallet(walletId)) return 'Pilih dompetnya dulu';
+    const saved = MM.savedOf(goalId);
+    if (type === 'deposit' && amount > MM.balances()[walletId]) return 'Saldo dompet tidak cukup';
+    if (type === 'withdraw' && amount > saved) return 'Tabungan cuma ada ' + MM.rp(saved);
+    const e = newEntry(goalId, type, amount, walletId, { date, note: String(note || '').trim().slice(0, 100) });
+    if (id) e.id = id;
+    await MM.batch([{ store: 'goalEntries', put: e }, { store: 'goals', put: withStatus(g, saved + (type === 'deposit' ? amount : -amount)) }]);
+    return null;
+  });
+  MM.deposit = money('deposit');
+  MM.withdraw = money('withdraw');
+
+  MM.claimReward = serial(async (goalId) => {
+    const g = MM.goal(goalId);
+    if (!isOpenGoal(g) || g.kind !== 'reward') return 'Reward ini tidak bisa diklaim';
+    if (MM.rewardState(g) !== 'open') return 'Syarat reward belum terpenuhi';
+    const wallet = liveWallet(g.walletId) || MM.activeWallets()[0];
+    if (!wallet) return 'Tambahkan dompet terlebih dahulu';
+    const categoryId = await MM.ensureRewardCategory(), now = Date.now(), extra = MM.savedOf(goalId) - g.target;
+    const tx = { id: MM.uid(), type: 'expense', amount: g.target, walletId: wallet.id, toWalletId: null, categoryId, goalId, date: MM.today(), note: g.name, createdAt: now, updatedAt: now };
+    const ops = [{ store: 'transactions', put: tx }, { store: 'goals', put: Object.assign({}, g, { status: 'claimed', claimedAt: now, claimTxId: tx.id, updatedAt: now }) }];
+    if (extra > 0) ops.push({ store: 'goalEntries', put: newEntry(goalId, 'withdraw', extra, wallet.id, { note: 'Kelebihan tabungan' }) });
+    await MM.batch(ops);
+    return null;
+  });
+
+  MM.cancelGoal = serial(async (goalId, dest = {}) => {
+    const g = MM.goal(goalId);
+    if (!g || g.status === 'cancelled' || g.status === 'claimed') return 'Tabungan ini tidak bisa dibatalkan';
+    if (!hasHistory(goalId)) { await MM.batch([{ store: 'goals', del: goalId }]); return null; }
+    const saved = MM.savedOf(goalId), ops = [];
+    if (saved > 0) {
+      if (dest.toGoalId) {
+        const to = MM.goal(dest.toGoalId);
+        if (!isOpenGoal(to) || to.id === goalId) return 'Pilih tabungan tujuan yang masih aktif';
+        const note = 'Pindah dari ' + g.name;
+        ops.push({ store: 'goalEntries', put: newEntry(goalId, 'withdraw', saved, g.walletId, { moved: true, note: 'Pindah ke ' + to.name }) },
+          { store: 'goalEntries', put: newEntry(to.id, 'deposit', saved, g.walletId, { moved: true, note }) },
+          { store: 'goals', put: withStatus(to, MM.savedOf(to.id) + saved) });
+      } else {
+        if (!liveWallet(dest.walletId)) return 'Pilih dompet tujuan dulu';
+        ops.push({ store: 'goalEntries', put: newEntry(goalId, 'withdraw', saved, dest.walletId, { note: 'Tabungan dibatalkan' }) });
+      }
+    }
+    ops.push({ store: 'goals', put: Object.assign({}, g, { status: 'cancelled', updatedAt: Date.now() }) });
+    await MM.batch(ops);
+    return null;
+  });
+
+  MM.archiveGoal = serial(async (goalId) => {
+    const g = MM.goal(goalId);
+    if (!g || g.status === 'cancelled') return 'Tabungan tidak ditemukan';
+    if (MM.savedOf(goalId) !== 0) return 'Tarik dulu isi tabungannya sebelum diarsipkan';
+    await MM.put('goals', Object.assign({}, g, { status: 'archived', updatedAt: Date.now() }));
+    return null;
+  });
+
+  MM.removeTx = serial(async (id) => {
+    const t = S.transactions.find((x) => x.id === id);
+    if (!t) return null;
+    const ops = [{ store: 'transactions', del: id }], g = t.goalId && MM.goal(t.goalId);
+    if (g) ops.push({ store: 'goals', put: withStatus(g, MM.savedOf(g.id) + t.amount) });
+    await MM.batch(ops);
+    return null;
+  });
 })();
