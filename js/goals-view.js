@@ -34,11 +34,14 @@
       : '<button class="notice soft full" data-act="goal-new" data-k="reward"><span>🎁</span><span><b>Mau beli sesuatu? Jadikan Self Reward</b><small>Tabung dulu, raih, baru nikmati.</small></span>' + icon('next') + '</button>');
   };
 
+  const badgeRow = () => '<div class="badges">' + MM.badges().map((b) => '<div class="badge' + (b.earned ? ' on' : '') + '"><span>' + b.icon + '</span><b>' + esc(b.name) + '</b><small>' +
+    (b.earned ? 'Didapat ✓' : esc(b.need)) + '</small></div>').join('') + '</div>';
   function vGoals() {
     const tab = V.goalTab || 'reward', mine = S.goals.filter((g) => g.kind === tab);
     const open = sortByPct(mine.filter(isOpen)), arch = mine.filter((g) => g.status === 'archived' && !g.claimedAt);
     const got = mine.filter((g) => g.claimedAt).sort((a, b) => b.claimedAt - a.claimedAt);
     let h = '<div class="seg">' + [['reward', 'Reward'], ['saving', 'Tabungan']].map(([k, l]) => '<button class="' + (tab === k ? 'on' : '') + '" data-act="goal-tab" data-k="' + k + '">' + l + '</button>').join('') + '</div>';
+    h = badgeRow() + h;
     h += open.length ? cards(open) : empty(tab === 'reward' ? '🎁' : '🐷', tab === 'reward' ? 'Belum ada reward. Pengen beli apa? Yuk tabung dulu!' : 'Belum ada tabungan. Mulai dari yang kecil aja!');
     h += '<button class="btn primary full" data-act="goal-new" data-k="' + tab + '">＋ ' + (tab === 'reward' ? 'Self Reward Baru' : 'Tabungan Baru') + '</button>';
     if (got.length) h += sec('Reward yang Sudah Diraih 🏆') + cards(got);
@@ -103,12 +106,19 @@
   /* Dipanggil setelah dana tabungan berubah: render, lalu rayakan atau tampilkan toast. */
   const stateOf = (g) => (g && g.kind === 'reward' && isOpen(g) ? MM.rewardState(g) : null);
   MM.snapshot = (goalId) => { const g = MM.goal(goalId); return { status: g && g.status, state: stateOf(g) }; };
+  /* Toast badge baru menggantikan toast biasa. */
+  const announce = async (msg) => {
+    const fresh = await MM.syncBadges();
+    if (fresh.length) MM.toast('Badge baru: ' + fresh.map((b) => b.icon + ' ' + b.name).join(', ') + '!');
+    else if (msg) MM.toast(msg);
+  };
   MM.afterMoney = async (goalId, before, msg) => {
     const g = MM.goal(goalId);
     done('');
     if (stateOf(g) === 'open' && before.state !== 'open') MM.celebrate('Reward terbuka! 🎁', g.name + ' sudah bisa kamu nikmati.' + (g.note ? ' “' + g.note + '”' : ''));
     else if (g.status === 'reached' && before.status !== 'reached') MM.celebrate(g.name + ' tercapai!', 'Target ' + rp(g.target) + ' sudah penuh. Kerja bagus!');
-    else MM.toast(msg);
+    else return announce(msg);
+    await announce('');
   };
 
   /* ---------- sheet: buat/ubah ---------- */
@@ -166,6 +176,7 @@
       if (err) return MM.toast(err);
       done('');
       MM.celebrate('Selamat menikmati ' + g.name + '!', g.note ? '“' + g.note + '” Kamu berhasil.' : 'Kamu nabung dulu, baru menikmati. Keren!');
+      await announce('');
     } finally { saving = false; }
   };
   H['goal-save'] = async () => {
@@ -173,7 +184,8 @@
     const isNew = !MM.goal(V.gd.id), r = await MM.saveGoal(V.gd);
     if (r.error) return MM.toast(r.error);
     V.goalId = r.id; V.goalTab = MM.goal(r.id).kind;
-    done(isNew ? 'Siap! Yuk mulai nabung 💪' : 'Perubahan disimpan');
+    done('');
+    await announce(isNew ? 'Siap! Yuk mulai nabung 💪' : 'Perubahan disimpan');
     if (isNew && location.hash !== '#/goaldetail') location.hash = '#/goaldetail';
   };
 

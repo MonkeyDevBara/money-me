@@ -200,4 +200,23 @@
     await MM.batch(ops);
     return null;
   });
+
+  /* ---------- badge: dihitung dari data; yang sudah didapat tidak hilang ---------- */
+  const bestStreak = () => Math.max(0, ...S.goals.map((g) => MM.streakOf(g.id).best));
+  const BADGES = [
+    ['first', '🌱', 'Langkah Pertama', 'Setoran tabungan pertama', () => S.goalEntries.some((e) => e.type === 'deposit' && !e.moved)],
+    ['consistent', '🔥', 'Konsisten', 'Streak 4 periode di salah satu tabungan', (best) => best >= 4],
+    ['strong', '💪', 'Tahan Godaan', 'Streak 10 periode di salah satu tabungan', (best) => best >= 10],
+    ['reached', '🏆', 'Target Tercapai', 'Tabungan pertama mencapai 100%', () => S.goals.some((g) => g.claimedAt || g.status === 'reached')],
+    ['reward', '🎁', 'Self Reward Pertama', 'Klaim reward pertama', () => S.goals.some((g) => g.claimedAt)]
+  ];
+  MM.badges = () => {
+    const seen = S.settings.badgesSeen || {}, best = bestStreak();
+    return BADGES.map(([id, icon, name, need, test]) => ({ id, icon, name, need, earned: !!seen[id] || test(best) }));
+  };
+  MM.syncBadges = serial(async () => {
+    const seen = Object.assign({}, S.settings.badgesSeen), fresh = MM.badges().filter((b) => b.earned && !seen[b.id]);
+    if (fresh.length) { fresh.forEach((b) => (seen[b.id] = MM.today())); await MM.set('badgesSeen', seen); }
+    return fresh;
+  });
 })();
