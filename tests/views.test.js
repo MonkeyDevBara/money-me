@@ -96,3 +96,12 @@ test('setoran yang membuka reward dirayakan', async () => {
   await MM.H['goal-money-save']();
   assert.match(sheet, /terbuka/);
 });
+
+test('ubah tabungan yang dompet sumbernya diarsipkan tetap bisa disimpan', async () => {
+  const MM = app([['A', 0]]); let toast = ''; MM.toast = (t) => (toast = t);
+  MM.S.goals[0].walletId = 'w2'; MM.S.wallets[1].archived = true;
+  MM.goalSheet(MM.goal('g0'), 'saving');
+  assert.equal(MM.V.gd.walletId, 'w1');
+  await MM.H['goal-save']();
+  assert.equal(MM.goal('g0').walletId, 'w1', toast);
+});

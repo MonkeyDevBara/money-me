@@ -263,7 +263,15 @@
       if (!e || !e.id || !goalIds.has(e.goalId) || !['deposit', 'withdraw'].includes(e.type) || !isInt(e.amount) || !ids.has(e.walletId) || !MM.isDate(e.date))
         return 'Data tabungan rusak.';
     }
-    if (d.transactions.some((t) => t.goalId && !goalIds.has(t.goalId))) return 'Data tabungan rusak.';
+    // Klaim hanya pengeluaran pada reward, dan isi tiap tabungan tidak boleh minus.
+    const saved = {};
+    for (const e of d.goalEntries) saved[e.goalId] = (saved[e.goalId] || 0) + (e.type === 'deposit' ? e.amount : -e.amount);
+    for (const t of d.transactions) {
+      if (!t.goalId) continue;
+      if (t.type !== 'expense' || !d.goals.some((g) => g.id === t.goalId && g.kind === 'reward')) return 'Data tabungan rusak.';
+      saved[t.goalId] = (saved[t.goalId] || 0) - t.amount;
+    }
+    if (Object.values(saved).some((n) => n < 0)) return 'Data tabungan rusak.';
     for (const b of d.budgets) if (!b.id || !b.categoryId || !Number.isFinite(b.amount)) return 'Data budget rusak.';
     return null;
   };

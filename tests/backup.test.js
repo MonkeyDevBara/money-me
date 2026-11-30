@@ -30,5 +30,13 @@ for (const [name, mutate] of [
   ['rule bukan angka', (d) => (d.goals[0].rules = { minStreak: '<img>' })],
   ['entri kosong', (d) => (d.goalEntries = [null])],
   ['tx klaim tanpa goal', (d) => d.transactions.push({ id: 't', type: 'expense', amount: 1, walletId: 'w1', goalId: 'x', date: '2026-12-01' })],
-  ['goals bukan array', (d) => (d.goals = {})]
+  ['goals bukan array', (d) => (d.goals = {})],
+  ['tarik tanpa setoran', (d) => (d.goalEntries[0].type = 'withdraw')],
+  ['klaim melebihi isi tabungan', (d) => d.transactions.push({ id: 't', type: 'expense', amount: 1001, walletId: 'w1', goalId: 'g1', date: '2026-12-01' })],
+  ['tx klaim bertipe pemasukan', (d) => d.transactions.push({ id: 't', type: 'income', amount: 1, walletId: 'w1', goalId: 'g1', date: '2026-12-01' })],
+  ['tx klaim pada tabungan biasa', (d) => { d.goals[0].kind = 'saving'; d.transactions.push({ id: 't', type: 'expense', amount: 1, walletId: 'w1', goalId: 'g1', date: '2026-12-01' }); }]
 ]) test('ditolak: ' + name, () => { const d = backup(); mutate(d); assert.ok(MM.validateBackup(d)); });
+test('backup dengan klaim yang sah diterima', () => {
+  const d = backup(); d.transactions.push({ id: 't', type: 'expense', amount: 1000, walletId: 'w1', goalId: 'g1', date: '2026-12-01' });
+  assert.equal(MM.validateBackup(d), null);
+});

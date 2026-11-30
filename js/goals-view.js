@@ -123,7 +123,7 @@
 
   /* ---------- sheet: buat/ubah ---------- */
   MM.goalSheet = (g, kind) => {
-    V.gd = g ? Object.assign({}, g, { rules: Object.assign({}, g.rules) })
+    V.gd = g ? Object.assign({}, g, { rules: Object.assign({}, g.rules), walletId: firstWallet(g.walletId) })
       : { id: MM.uid(), kind, name: '', icon: kind === 'reward' ? '🎁' : '🐷', target: 0, deadline: '', cadence: 'weekly', walletId: firstWallet(V.lastWallet), rules: {}, note: '', link: '' };
     MM.openSheet(goalForm(!g));
   };
